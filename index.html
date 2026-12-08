@@ -575,16 +575,17 @@ function next(p0){fixUI();
  if(mode=='chal'&&n>=10)return result();
  const p=p0||pick(mode=='chal'?curSeq()[n]:lv);n++;if(n==1)tStart=Date.now();
  cur={dsp:p[6]&&DSP[p[6]]?p[6]:'',s:p[0],k:p[3],a:p[2],h:[H1[p[3]],p[4],p[5]],ast:parse(p[1])};used=[0,0,0];done=0;rev=0;A.rs();S.rs();foc=A;
- $('ttl').textContent=mode=='mp'?('マルチ・'+(MP.mode=='coop'?'協力':'対戦')+(MP.dif?'・'+DIFFS[MP.dif].n+' 第'+n+'/10問':' 第'+n+'問')):mode=='chal'?`${DIFFS[dif].n}　第${n}/10問`:`フリー練習（${lv?'★'+lv:'ミックス'}） 第${n}問`;
+ $('ttl').textContent=mode=='mp'?('マルチ・'+(MP.mode=='coop'?'協力':'対戦')+(MP.mode=='battle'?(MP.dif?'・'+DIFFS[MP.dif].n:'')+' 第'+Math.min(10,(MP.sc.me||0)+1)+'/10問':MP.dif?'・'+DIFFS[MP.dif].n+' 第'+n+'/10問':' 第'+n+'問')):mode=='chal'?`${DIFFS[dif].n}　第${n}/10問`:`フリー練習（${lv?'★'+lv:'ミックス'}） 第${n}問`;
  $('stars').innerHTML='★'.repeat(cur.s)+'☆'.repeat(5-cur.s)+`<small>難易度 ${cur.s}</small>`;
  const t=cur.ast.k=='add'||cur.ast.k=='sub';
  $('pm').innerHTML=`<span class=is>∫</span>${cur.dsp?DSP[cur.dsp]:(t?'(':'')+R(cur.ast)+(t?')':'')}<i>dx</i>`;
  $('go').textContent='判定';hs();hud();dots();draw();$('sp').innerHTML=$('pm').innerHTML;mpTabs();const pb=$('prob');pb.classList.remove('in');void pb.offsetWidth;pb.classList.add('in')}
 let mt;function msg(t,ok){const m=$('msg');m.textContent=t;m.className='show '+(ok?'ok':'ng');clearTimeout(mt);mt=setTimeout(()=>m.className='',1500)}
 function boom(){for(let i=0;i<30;i++){const s=document.createElement('span');s.className='cf';s.textContent=['✨','⭐','🎉','💫'][i%4];s.style.left=Math.random()*100+'vw';s.style.animationDelay=Math.random()*.5+'s';document.body.appendChild(s);setTimeout(()=>s.remove(),2400)}}
-function fin(ok){done=1;if(mode=='chal')pts.push(ok);if(n>=10)tEnd=Date.now();dots();$('go').textContent=(mode=='chal'||(mode=='mp'&&MP&&MP.dif))&&n>=10?'結果を見る ▶':'次の問題 ▶'}
+function fin(ok){done=1;if(mode=='chal')pts.push(ok);if(n>=10)tEnd=Date.now();dots();$('go').textContent=(mode=='chal'||(mode=='mp'&&MP&&MP.dif&&MP.mode!='battle'))&&n>=10?'結果を見る ▶':'次の問題 ▶'}
 function judge(){
- if(done){if(mode=='mp'){isHost()?mpNext():msg('ホストが次へ進めるよ',0)}else next();return}
+ if(mode=='mp'&&MP&&MP.winner)return;
+ if(done){if(mode=='mp'){if(MP.mode=='battle')mpBNext();else isHost()?mpNext():msg('ホストが次へ進めるよ',0)}else next();return}
  if(mode=='mp'&&MP.lock>Date.now()){msg('あと'+Math.ceil((MP.lock-Date.now())/1000)+'秒 回答できません',0);return}
  const s=ts(A.L[0]).replace(/\s/g,'');if(!s){msg('答えを入力してね',0);return}
  const m=s.match(/^(.+)\+[cC]$/);if(!m){msg('最後に ＋C を付けてね',0);return}
@@ -594,7 +595,7 @@ function judge(){
  if(ok>=3&&!bad){const p=Math.max(20,cur.s*100-30*used.reduce((a,b)=>a+b))+combo*10;combo++;score+=p;const rw=reward();burst(p,rw);fin(1);hud();if(mode=='mp')mpSolved()}
  else{combo=0;msg('おしい！もう一度',0);if(mode=='mp'&&MP.mode=='battle')lockout();$('ab').classList.add('sk');setTimeout(()=>$('ab').classList.remove('sk'),400);hud()}}
 $('go').onclick=judge;
-$('gu').onclick=()=>{if(done)return;rev=1;combo=0;fin(0);hs();hud()};
+$('gu').onclick=()=>{if(done)return;if(mode=='mp'&&MP&&MP.mode=='battle'){if(MP.winner)return;MP.gave=1}rev=1;combo=0;fin(0);hs();hud()};
 document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{used[+b.dataset.h]=1;hs()});
 /* ---------- 10問チャレンジ：難易度・記録・エフェクト ---------- */
 const DIFFS={
@@ -914,25 +915,42 @@ const isHost=()=>{if(!MP)return false;const ps=MP.r.peers().slice().sort((a,b)=>
 const hostPeer=pe=>{const ps=MP.r.peers().slice().sort((a,b)=>a.peer<b.peer?-1:1);return!!ps.length&&ps[0].peer==pe};
 function mpMode(){const h=MP.r.peers().find(x=>x.presence.m);if(h){MP.mode=h.presence.m=='battle'?'battle':'coop';MP.lv=+h.presence.l||0;MP.dif=DIFFS[h.presence.d]?h.presence.d:''}}
 const nameOf=pe=>{if(pe=='me')return D.name;const x=MP.r.peers().find(x=>x.peer==pe);return x?sf(x.presence.p||{}).n:'?'};
-function mpSb(){return Object.entries(MP.sc).map(([k,v])=>`<span class=lb>${esc(nameOf(k))} <b>${v}</b></span>`).join('　')}
+function mpSb(){if(MP.mode=='battle'){const ps=[['me',D.name]].concat(MP.r.peers().filter(x=>!x.isMe).map(x=>[x.peer,nameOf(x.peer)]));return ps.map(([k,nm])=>{const v=MP.sc[k]||0;return`<span class=lb style="display:inline-flex;align-items:center;gap:4px">${esc(nm)}<span style="display:inline-block;width:46px;height:8px;border-radius:4px;background:var(--ky);overflow:hidden"><span style="display:block;height:100%;width:${v*10}%;background:var(--ok)"></span></span><b>${v}</b>/10</span>`}).join('　')}
+ return Object.entries(MP.sc).map(([k,v])=>`<span class=lb>${esc(nameOf(k))} <b>${v}</b></span>`).join('　')}
 async function mpJoin(code,o){if(!RM){toast(NET.st=='connecting'?'接続中です。少し待ってね':'接続できません。再接続を押してね');if(NET.st!='connecting'){NET.st='idle';netUp()}return}
  try{const r=await RM.join('sk'+code);MP={code,r,host:!!o.host,mode:o.mode||'',lv:o.lv||0,dif:DIFFS[o.dif]?o.dif:'',sc:{},memo:{},view:'',lock:0,lastId:0};
   r.presence({p:prof(),h:o.host?1:0,m:o.mode||'',l:o.lv||0,d:DIFFS[o.dif]?o.dif:''});RM.presence({rm:code});
-  r.onPeers(c=>{if(!MP||MP.r!==r)return;if(mode=='mp')mpTabs();if(!$('mp').classList.contains('hide'))mpRender();else mpList();if(mode=='mp'&&MP.cur&&isHost()&&c.joined.some(x=>!x.isMe))r.emit('prob',{id:MP.lastId,pr:MP.cur})});
+  r.onPeers(c=>{if(!MP||MP.r!==r)return;if(mode=='mp')mpTabs();if(!$('mp').classList.contains('hide'))mpRender();else mpList();if(mode=='mp'&&MP.mode=='battle')dots();if(mode=='mp'&&MP.cur&&c.joined.some(x=>!x.isMe)){if(MP.mode=='battle'){if(!MP.winner){r.emit('prog',{c:MP.sc.me||0});if(isHost()&&MP.startMsg)r.emit('start',MP.startMsg)}}else if(isHost())r.emit('prob',{id:MP.lastId,pr:MP.cur})}});
   r.on('chat',m=>{if(m.isMe)return;const d=m.data||{};chatAdd(clnS(d.n||'?').slice(0,12),clnS(d.t||'').slice(0,80))});
-  r.on('start',m=>{if(m.isMe||!hostPeer(m.peer))return;const d=m.data||{},p=clnP(d.pr);if(!p||d.id==MP.lastId)return;MP.lastId=d.id;MP.mode=d.mode=='battle'?'battle':'coop';MP.lv=d.lv|0;MP.dif=DIFFS[d.dif]?d.dif:'';mpStart(p)});
+  r.on('start',m=>{if(m.isMe||!hostPeer(m.peer))return;const d=m.data||{};if(d.id==MP.lastId)return;const bt=d.mode=='battle';let p,set=null;if(bt){set=(Array.isArray(d.set)?d.set:[]).slice(0,10).map(clnP);if(set.length<10||set.some(x=>!x))return;p=set[0]}else{p=clnP(d.pr);if(!p)return}MP.lastId=d.id;MP.mode=bt?'battle':'coop';MP.lv=d.lv|0;MP.dif=DIFFS[d.dif]?d.dif:'';MP.set=set;MP.startMsg=bt?d:null;mpStart(p)});
   r.on('prob',m=>{if(m.isMe||!hostPeer(m.peer))return;const d=m.data||{},p=clnP(d.pr);if(!p||d.id==MP.lastId)return;MP.lastId=d.id;MP.cur=p;if(mode!='mp'||$('game').classList.contains('hide')){mpMode();mpStart(p)}else next(p)});
   r.on('memo',m=>{if(m.isMe||!MP||MP.mode!='coop')return;MP.memo[m.peer]={L:clnL(m.data&&m.data.L).map(x=>Array.isArray(x)?x:[])};if(MP.view==m.peer)mpTabs()});
   r.on('fin',m=>{if(m.isMe||!hostPeer(m.peer)||mode!='mp')return;mpFin()});
   r.on('wrong',m=>{if(!m.isMe)toast('😖 '+esc(nameOf(m.peer))+' がミス！')});
-  r.on('solved',m=>{if(m.isMe||mode!='mp'||done)return;MP.sc[m.peer]=(MP.sc[m.peer]||0)+1;done=1;rev=1;hs();$('go').disabled=false;$('go').textContent='次の問題 ▶';msg(nameOf(m.peer)+(MP.mode=='coop'?' が解いた！':' が先に正解！'),MP.mode=='coop');dots();setTimeout(()=>{if(isHost())mpNext()},4000)});
+  r.on('prog',m=>{if(m.isMe||!MP||MP.mode!='battle')return;MP.sc[m.peer]=Math.max(0,Math.min(10,(m.data&&m.data.c)|0));if(mode=='mp')dots()});
+  r.on('win',m=>{if(m.isMe||!MP||MP.mode!='battle'||mode!='mp')return;const t=+(m.data&&m.data.t)||Date.now();if(!MP.winner||t<MP.winner.t){MP.winner={peer:m.peer,t};MP.sc[m.peer]=10;mpBFin()}});
+  r.on('solved',m=>{if(m.isMe||mode!='mp'||done||MP.mode=='battle')return;MP.sc[m.peer]=(MP.sc[m.peer]||0)+1;done=1;rev=1;hs();$('go').disabled=false;$('go').textContent='次の問題 ▶';msg(nameOf(m.peer)+(MP.mode=='coop'?' が解いた！':' が先に正解！'),MP.mode=='coop');dots();setTimeout(()=>{if(isHost())mpNext()},4000)});
   $('chb').classList.remove('hide');mpRender()}catch(e){toast('参加できませんでした')}}
 function mpLeave(){if(MP){try{MP.r.leave()}catch(e){}MP=null;try{RM&&RM.presence({rm:''})}catch(e){}}$('chb').classList.add('hide');$('cht').classList.add('hide');mpTabs()}
-function mpStart(p){MP.cur=p;mode='mp';lv=MP.lv;n=0;score=0;combo=0;hist=[];pts=[];MP.sc={};MP.lock=0;document.body.classList.toggle('chaos',MP.dif=='chaos');show('game');A.rs();S.rs();clrProb();draw();$('mp').classList.add('hide');if(MP.dif)modeFx(MP.dif,()=>intro(()=>next(p)));else intro(()=>next(p))}
-function hostStart(){const p=pick(MP.dif?DIFFS[MP.dif].seq[0]:MP.lv),d={id:Math.random(),mode:MP.mode,lv:MP.lv,dif:MP.dif,pr:p};MP.lastId=d.id;MP.r.emit('start',d);mpStart(p)}
+function mpStart(p){clearTimeout(MP.at);clearInterval(MP.ti);MP.mine=MP.set?MP.set.slice():null;MP.winner=null;MP.gave=0;MP.bd=0;$('res').classList.add('hide');MP.cur=p;mode='mp';lv=MP.lv;n=0;score=0;combo=0;hist=[];pts=[];MP.sc={};MP.lock=0;document.body.classList.toggle('chaos',MP.dif=='chaos');show('game');A.rs();S.rs();clrProb();draw();$('mp').classList.add('hide');if(MP.dif)modeFx(MP.dif,()=>intro(()=>next(p)));else intro(()=>next(p))}
+function hostStart(){let p,d;
+ if(MP.mode=='battle'){const seq=MP.dif?DIFFS[MP.dif].seq:Array(10).fill(MP.lv);MP.set=seq.map(l=>pick(l));p=MP.set[0];d={id:Math.random(),mode:'battle',lv:MP.lv,dif:MP.dif,set:MP.set};MP.startMsg=d}
+ else{MP.set=null;MP.startMsg=null;p=pick(MP.dif?DIFFS[MP.dif].seq[0]:MP.lv);d={id:Math.random(),mode:MP.mode,lv:MP.lv,dif:MP.dif,pr:p}}
+ MP.lastId=d.id;MP.r.emit('start',d);mpStart(p)}
 function mpFin(){clearInterval(MP.ti);const tm=Date.now()-tStart;$('rk').textContent='🏁';$('rs').innerHTML=`<div>${MP.dif?DIFFS[MP.dif].n+' ':''}終了！</div><div style="margin-top:8px">${mpSb()||'—'}</div><div style="margin-top:6px">⏱ ${fmtT(tm)}</div>`;$('rAgain').textContent='ロビーへ';$('res').classList.remove('hide');boom()}
 function mpNext(){if(!MP||!isHost())return;if(MP.dif&&n>=10){MP.r.emit('fin',{});mpFin();return}const p=pick(MP.dif?DIFFS[MP.dif].seq[n]:MP.lv),d={id:Math.random(),pr:p};MP.cur=p;MP.lastId=d.id;MP.r.emit('prob',d);next(p)}
-function mpSolved(){MP.sc.me=(MP.sc.me||0)+1;MP.r.emit('solved',{});dots();setTimeout(()=>{if(isHost())mpNext()},4000)}
+function mpBNext(){if(!MP||MP.mode!='battle'||MP.winner||!done)return;clearTimeout(MP.at);const c=MP.sc.me||0;if(c>=10)return;
+ if(MP.gave){MP.gave=0;MP.mine[c]=pick(MP.dif?DIFFS[MP.dif].seq[c]:MP.lv)}
+ MP.cur=MP.mine[c];next(MP.mine[c])}
+function mpBFin(){if(!MP||mode!='mp'||!MP.winner)return;clearInterval(MP.ti);clearTimeout(MP.at);const w=MP.winner,me=w.peer=='me';
+ const rows=[['me',D.name]].concat(MP.r.peers().filter(x=>!x.isMe).map(x=>[x.peer,nameOf(x.peer)])).map(([k,nm])=>[nm,k=='me'?(MP.sc.me||0):(MP.sc[k]||0),k==w.peer]).sort((a,b)=>b[1]-a[1]);
+ $('rk').textContent=me?'🏆':'🏁';
+ $('rs').innerHTML=`<div>${me?'あなたの勝ち！':esc(nameOf(w.peer))+' の勝ち！'}</div><div style="margin-top:8px;font-size:18px">${rows.map(r=>`<div>${r[2]?'👑 ':''}${esc(r[0])}　<b>${r[1]}</b>/10問</div>`).join('')}</div><div style="margin-top:6px">${me?'⏱ '+fmtT(w.t-tStart):'あなたは '+(MP.sc.me||0)+'/10問'}</div>`;
+ $('rAgain').textContent='ロビーへ';$('res').classList.remove('hide');if(me&&!MP.bd){MP.bd=1;boom()}}
+function mpSolved(){if(MP.mode=='battle'){const c=MP.sc.me=(MP.sc.me||0)+1;MP.r.emit('prog',{c});dots();
+  if(c>=10){MP.winner={peer:'me',t:Date.now()};MP.r.emit('win',{t:MP.winner.t});setTimeout(mpBFin,900);return}
+  $('go').textContent='次の問題 ▶';MP.at=setTimeout(mpBNext,1400);return}
+ MP.sc.me=(MP.sc.me||0)+1;MP.r.emit('solved',{});dots();setTimeout(()=>{if(isHost())mpNext()},4000)}
 function lockout(){MP.r.emit('wrong',{});MP.lock=Date.now()+(cur.s*3+2)*1000;clearInterval(MP.ti);const g=$('go');MP.ti=setInterval(()=>{const s=Math.ceil((MP.lock-Date.now())/1000);if(s<=0||done){clearInterval(MP.ti);g.disabled=false;if(!done)g.textContent='判定';return}g.disabled=true;g.textContent='🔒'+s},200)}
 let mmt;function mpMemo(){if(mode!='mp'||!MP||MP.mode!='coop')return;clearTimeout(mmt);mmt=setTimeout(()=>{try{MP&&MP.r.emit('memo',{L:S.L})}catch(e){}},300)}
 {const t=document.createElement('div');t.id='mt';t.className='sub hide';$('S').before(t);const v=document.createElement('div');v.id='V';v.className='m hide';$('S').after(v);V=new Ed(v,1);
@@ -954,7 +972,7 @@ function mpList(){const e=$('mpl');if(!e)return;if(MP){e.innerHTML=MP.r.peers().
  e.innerHTML=`<div class=card><b>👫 フレンド</b>${D.fr.map(f=>{const o=ps.find(x=>x.presence.p.u==f.u),rm=o?String(o.presence.rm||'').replace(/\D/g,'').slice(0,4):'';return`<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><span style="flex:1">${o?'🟢':'⚪'} ${esc(f.n)}${rm?' 🚪'+rm:''}</span>${rm?`<button class="btn pri" data-a2=jn data-c="${rm}">参加</button>`:''}<button class=btn data-a2=fd data-u="${esc(f.u)}">解除</button></div>`}).join('')||'<div class=lb>まだいません。下のオンラインの人から追加できるよ</div>'}</div><div class=card style="margin-top:8px"><b>🟢 オンライン</b>${ps.map(prow).join('')||'<div class=lb>今はほかに誰もいません</div>'}</div>`}
 const difOpts=()=>'<option value="">自由プレイ（★を選ぶ）</option>'+DKEYS.filter(k=>k!='chaos'||chaosOK()).map(k=>`<option value="${k}">${DIFFS[k].n}（10問・${DIFFS[k].sub}）</option>`).join('');
 function mpRender(){const P=$('mpp');if(!MP){P.innerHTML=`<h2>👥 マルチプレイ</h2><div class=lb>${netLine()}</div><div class=card style="margin:8px 0"><b>⚡ すぐ参加（飛び入りOK・途中からでも入れる）</b> <button class="btn pri" data-a2=op data-c=0001 data-m=coop>🤝 協力オープン</button> <button class="btn pri" data-a2=op data-c=0002 data-m=battle>⚔️ 対戦オープン</button></div><div class=card style="margin:8px 0"><b>ルーム作成</b> <select id=mdf style="font-size:16px;padding:6px">${difOpts()}</select> <select id=mlv style="font-size:16px;padding:6px">${[0,1,2,3,4,5].map(l=>`<option value=${l}>${l?'★'+l:'ミックス'}</option>`).join('')}</select> <button class="btn pri" data-a2=cr data-m=coop>🤝 協力</button> <button class="btn pri" data-a2=cr data-m=battle>⚔️ 対戦</button></div><div class=card style="margin:8px 0"><b>コードで参加</b> <input id=mcd maxlength=4 inputmode=numeric style="width:90px;font-size:18px;padding:6px"> <button class="btn pri" data-a2=jn>参加</button></div><div id=mpl></div><div style="text-align:right;margin-top:12px"><button class=btn data-a2=close>閉じる</button></div>`}
- else P.innerHTML=`<h2>🚪 ルーム ${MP.code}</h2><div class=lb>${MP.mode=='battle'?'⚔️ 対戦（早い者勝ち・ミスは待ち時間）':'🤝 協力（途中式を見せ合える・チャット可）'}　${MP.dif?DIFFS[MP.dif].n+'（10問）':MP.lv?'★'+MP.lv:'ミックス'}　友達にコードを教えるか、フレンドは「参加」ボタンから入れるよ</div><div id=mpl></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">${isHost()?'<button class="btn pri" data-a2=st>▶ スタート</button>':'<span class=lb style="align-self:center">ホストの開始を待っています…</span>'}<button class=btn data-a2=lv>退出</button></div>`;
+ else P.innerHTML=`<h2>🚪 ルーム ${MP.code}</h2><div class=lb>${MP.mode=='battle'?'⚔️ 対戦（それぞれ自分の10問を解いて、先に10問クリアした人の勝ち・ミスは待ち時間）':'🤝 協力（途中式を見せ合える・チャット可）'}　${MP.dif?DIFFS[MP.dif].n+'（10問）':MP.lv?'★'+MP.lv:'ミックス'}　友達にコードを教えるか、フレンドは「参加」ボタンから入れるよ</div><div id=mpl></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">${isHost()?'<button class="btn pri" data-a2=st>▶ スタート</button>':'<span class=lb style="align-self:center">ホストの開始を待っています…</span>'}<button class=btn data-a2=lv>退出</button></div>`;
  mpList()}
 $('mpp').addEventListener('click',async e=>{const b=e.target.closest('[data-a2]');if(!b)return;const a=b.dataset.a2,find=pe=>[...(MP?MP.r.peers():[]),...(LBY?LBY.peers():[])].find(x=>x.peer==pe);
  if(a=='rt'){NET.st='idle';netUp()}
